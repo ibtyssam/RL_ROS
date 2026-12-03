@@ -109,4 +109,8 @@ venv.bak/
 *.json
 /docker_setup/backup
 *.idea
+*.log__pycache__/
+*.pyc
+*.orig
+*.before_*
 *.log
