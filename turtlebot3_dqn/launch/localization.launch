@@ -1,0 +1,10 @@
+<launch>
+  <arg name="map_file" default="$(find turtlebot3_dqn)/maps/stage3_map.yaml"/>
+  <include file="$(find turtlebot3_bringup)/launch/turtlebot3_remote.launch"/>
+  <node pkg="map_server" type="map_server" name="map_server" args="$(arg map_file)"/>
+  <include file="$(find turtlebot3_navigation)/launch/amcl.launch">
+    <arg name="initial_pose_x" value="0.0"/>
+    <arg name="initial_pose_y" value="0.0"/>
+    <arg name="initial_pose_a" value="0.0"/>
+  </include>
+</launch>
