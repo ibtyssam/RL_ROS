@@ -21,7 +21,7 @@ It replaces the simulator's ground-truth pose in the DQN by a pose estimated wit
 
 - Config and launch for simulation: `turtlebot3_dqn/config/turtlebot3_lds_2d_sim.lua` and `turtlebot3_dqn/launch/cartographer_sim.launch`.
 - In Gazebo the IMU frame is `base_footprint`, so the tracking frame is set to `base_footprint` (the default `imu_link` crashed Cartographer).
-- Open issue: the `odom -> base_footprint` transform is not seen by the TF listener when running Cartographer. Under investigation.
+- Status: Cartographer runs in Gazebo and publishes map -> odom. The estimated pose (map -> base_footprint) is available; its error against the Gazebo pose is still to be measured.
 
 ## Test scripts
 
