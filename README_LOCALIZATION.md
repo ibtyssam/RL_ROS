@@ -32,3 +32,39 @@ It replaces the simulator's ground-truth pose in the DQN by a pose estimated wit
     export TURTLEBOT3_MODEL=burger
     roslaunch turtlebot3_dqn turtlebot3_environment.launch stage:=3
     roslaunch turtlebot3_dqn localization.launch
+
+## Progress log (3 December 2026)
+
+### Cartographer setup
+- Built from source on ROS Noetic (separate workspace), Burger model, Stage 3.
+- Default config crashed at startup (IMU frame is `base_footprint` in Gazebo, config tracks `imu_link`). Fixed in `config/turtlebot3_lds_2d_sim.lua`.
+- `move_base` removed from `launch/cartographer_sim.launch`, so only the DQN publishes on `/cmd_vel`.
+
+### Accuracy against the Gazebo pose (`tools/track_check3.py`, no cylinders)
+| Test | Result |
+|---|---|
+| At rest after startup | about 2 mm, 1 degree |
+| One short trajectory (0.36 m, 67 degree turn) | max 2.7 cm and 3.3 degrees |
+
+This is a single short run and a maximum, not a mean. It is not comparable with the AMCL means (4.0 cm / 6.9 degrees) yet.
+
+### Episode reset (`tools/carto_reset_test2.py`, no cylinders, one run)
+| Step | Error (Cartographer vs Gazebo) |
+|---|---|
+| 1. Before reset, after driving | 0.5 cm, 1.0 degree |
+| 2. Robot moved back to (0, 0), Cartographer not restarted | 27 cm, 90.9 degrees |
+| 3. After `finish_trajectory` + `start_trajectory` at (0, 0, 0) | 0.2 cm, 0.3 degrees |
+
+Without restarting the trajectory, Cartographer keeps its old pose after the robot is moved. Restarting it at the start pose fixes this.
+`gazebo/reset_world` did not always put the robot at the origin in these tests, so the reset places it explicitly with `set_model_state`.
+
+### Code changes in `environment_stage_3.py` (opt-in through environment variables)
+- `LOCALIZER=carto`: at each reset, place the robot at (0, 0), finish the active trajectory, start a new one at (0, 0, 0). Default is unchanged (AMCL).
+- `SAFE_DIST=<m>`: ends the episode when the minimum of the full 360-reading scan is below this distance. Default 0 (off). The current hard-coded threshold is 0.13 m, measured from the lidar.
+
+### Not done yet
+- Longer runs with rotating cylinders and means over several runs.
+- Slow lap back to the start (loop closure).
+- DQN evaluation with Cartographer (3-episode test started, results pending).
+- Localization error compensation in the reward.
+- Comparison of the three configurations.

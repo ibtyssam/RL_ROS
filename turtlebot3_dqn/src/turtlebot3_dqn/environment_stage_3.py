@@ -37,6 +37,8 @@ class Env():
     def __init__(self, action_size):
         self.use_map = os.environ.get('LOC') == 'map'
         self.use_reset_world = self.use_map or os.environ.get('RESET') == 'world'
+        self.localizer = os.environ.get('LOCALIZER', 'amcl')
+        self.safe_dist = float(os.environ.get('SAFE_DIST', '0'))
         self.goal_x = 0
         self.goal_y = 0
         self.heading = 0
@@ -142,6 +144,9 @@ class Env():
         if not self.use_map:
             return
         time.sleep(1.5)
+        if self.localizer == 'carto':
+            self.restartCartographer()
+            return
         msg = PoseWithCovarianceStamped()
         msg.header.frame_id = 'map'
         msg.header.stamp = rospy.Time.now()
@@ -156,6 +161,32 @@ class Env():
             except rospy.ServiceException:
                 pass
         time.sleep(0.8)
+        self.updatePose()
+
+    def restartCartographer(self):
+        from cartographer_ros_msgs.srv import StartTrajectory, FinishTrajectory, GetTrajectoryStates
+        from gazebo_msgs.srv import SetModelState
+        from gazebo_msgs.msg import ModelState
+        import rospkg
+        try:
+            cfg = os.path.join(rospkg.RosPack().get_path('turtlebot3_dqn'), 'config')
+            ms = ModelState()
+            ms.model_name = 'turtlebot3_burger'
+            ms.pose.orientation.w = 1.0
+            ms.reference_frame = 'world'
+            rospy.ServiceProxy('gazebo/set_model_state', SetModelState)(ms)
+            self.pub_cmd_vel.publish(Twist())
+            time.sleep(2.0)
+            st = rospy.ServiceProxy('get_trajectory_states', GetTrajectoryStates)().trajectory_states
+            for tid, state in zip(st.trajectory_id, st.trajectory_state):
+                if state == 0:
+                    rospy.ServiceProxy('finish_trajectory', FinishTrajectory)(tid)
+            pose = Pose()
+            pose.orientation.w = 1.0
+            rospy.ServiceProxy('start_trajectory', StartTrajectory)(cfg, 'turtlebot3_lds_2d_sim.lua', True, pose, 0)
+            time.sleep(2.0)
+        except Exception as e:
+            rospy.logwarn('Cartographer restart failed: %s' % e)
         self.updatePose()
 
     def getState(self, scan):
@@ -179,6 +210,10 @@ class Env():
         obstacle_angle = np.argmin(scan_range)
         if min_range > min(scan_range) > 0:
             done = True
+        if self.safe_dist > 0:
+            valid = [r for r in scan.ranges if not np.isnan(r) and not np.isinf(r) and r >= scan.range_min]
+            if valid and min(valid) < self.safe_dist:
+                done = True
 
         current_distance = round(math.hypot(self.goal_x - self.position.x, self.goal_y - self.position.y),2)
         if current_distance < 0.2:
