@@ -26,10 +26,17 @@ from sensor_msgs.msg import LaserScan
 from nav_msgs.msg import Odometry
 from std_srvs.srv import Empty
 from tf.transformations import euler_from_quaternion, quaternion_from_euler
-from respawnGoal import Respawn
+from src.turtlebot3_dqn.respawnGoal import Respawn
+import os
+import time
+import tf
+from geometry_msgs.msg import PoseWithCovarianceStamped
+from gazebo_msgs.srv import GetModelState
 
 class Env():
     def __init__(self, action_size):
+        self.use_map = os.environ.get('LOC') == 'map'
+        self.use_reset_world = self.use_map or os.environ.get('RESET') == 'world'
         self.goal_x = 0
         self.goal_y = 0
         self.heading = 0
@@ -43,6 +50,15 @@ class Env():
         self.unpause_proxy = rospy.ServiceProxy('gazebo/unpause_physics', Empty)
         self.pause_proxy = rospy.ServiceProxy('gazebo/pause_physics', Empty)
         self.respawn_goal = Respawn()
+        self.reset_world_proxy = rospy.ServiceProxy('gazebo/reset_world', Empty)
+        if self.use_map:
+            self.tf_listener = tf.TransformListener()
+            self.pub_init = rospy.Publisher('initialpose', PoseWithCovarianceStamped, queue_size=1)
+            self.nomotion_proxy = rospy.ServiceProxy('request_nomotion_update', Empty)
+            self.truth_proxy = rospy.ServiceProxy('gazebo/get_model_state', GetModelState)
+            self.loc_errs = []
+            self.est_yaw = 0.0
+            rospy.loginfo('LOCALIZATION MODE: estimated pose map -> base_footprint')
 
     def getGoal(self):
         return [self.goal_x, self.goal_y]
@@ -56,6 +72,8 @@ class Env():
         return goal_distance
 
     def getOdometry(self, odom):
+        if self.use_map:
+            return
         self.position = odom.pose.pose.position
         orientation = odom.pose.pose.orientation
         orientation_list = [orientation.x, orientation.y, orientation.z, orientation.w]
@@ -72,6 +90,74 @@ class Env():
 
         self.heading = round(heading, 2)
 
+    def updatePose(self):
+        try:
+            p, q = self.tf_listener.lookupTransform('map', 'base_footprint', rospy.Time(0))
+        except Exception:
+            return
+        self.position = Point(p[0], p[1], 0.0)
+        yaw = euler_from_quaternion(q)[2]
+        self.est_yaw = yaw
+        goal_angle = math.atan2(self.goal_y - p[1], self.goal_x - p[0])
+        heading = goal_angle - yaw
+        if heading > pi:
+            heading -= 2 * pi
+        elif heading < -pi:
+            heading += 2 * pi
+        self.heading = round(heading, 2)
+
+    def recordLocError(self):
+        try:
+            t = self.truth_proxy('turtlebot3_burger', 'world').pose
+        except rospy.ServiceException:
+            return
+        q = t.orientation
+        yaw_t = euler_from_quaternion([q.x, q.y, q.z, q.w])[2]
+        d = math.hypot(self.position.x - t.position.x, self.position.y - t.position.y)
+        a = abs(math.degrees(math.atan2(math.sin(self.est_yaw - yaw_t), math.cos(self.est_yaw - yaw_t))))
+        self.loc_errs.append((d, a))
+
+    def logLocErrors(self):
+        if not self.loc_errs:
+            return
+        n = len(self.loc_errs)
+        rospy.loginfo('LOCERR steps=%d position mean %.3f max %.3f m, heading mean %.1f max %.1f deg' % (
+            n, sum(e[0] for e in self.loc_errs) / n, max(e[0] for e in self.loc_errs),
+            sum(e[1] for e in self.loc_errs) / n, max(e[1] for e in self.loc_errs)))
+        pre = self.loc_errs[:-3]
+        if pre:
+            m = len(pre)
+            rospy.loginfo('LOCERR_PRE (without the last 3 steps) steps=%d position mean %.3f max %.3f m, heading mean %.1f max %.1f deg' % (
+                m, sum(e[0] for e in pre) / m, max(e[0] for e in pre),
+                sum(e[1] for e in pre) / m, max(e[1] for e in pre)))
+        self.loc_errs = []
+
+    def resetWorldAndLocalize(self):
+        self.pub_cmd_vel.publish(Twist())
+        rospy.wait_for_service('gazebo/reset_world')
+        try:
+            self.reset_world_proxy()
+        except rospy.ServiceException:
+            print('gazebo/reset_world service call failed')
+        if not self.use_map:
+            return
+        time.sleep(1.5)
+        msg = PoseWithCovarianceStamped()
+        msg.header.frame_id = 'map'
+        msg.header.stamp = rospy.Time.now()
+        msg.pose.pose.orientation.w = 1.0
+        for k in (0, 7, 35):
+            msg.pose.covariance[k] = 0.01
+        self.pub_init.publish(msg)
+        for _ in range(3):
+            time.sleep(0.8)
+            try:
+                self.nomotion_proxy()
+            except rospy.ServiceException:
+                pass
+        time.sleep(0.8)
+        self.updatePose()
+
     def getState(self, scan):
         scan_range = []
         heading = self.heading
@@ -86,6 +172,9 @@ class Env():
             else:
                 scan_range.append(scan.ranges[i])
 
+        if len(scan_range) != 24:
+            n = len(scan_range)
+            scan_range = [scan_range[int(round(j * (n - 1) / 23.0))] for j in range(24)]
         obstacle_min_range = round(min(scan_range), 2)
         obstacle_angle = np.argmin(scan_range)
         if min_range > min(scan_range) > 0:
@@ -141,17 +230,27 @@ class Env():
             except:
                 pass
 
+        if self.use_map:
+            self.updatePose()
+            self.recordLocError()
         state, done = self.getState(data)
         reward = self.setReward(state, done, action)
+        if self.use_map and done:
+            self.logLocErrors()
 
         return np.asarray(state), reward, done
 
     def reset(self):
-        rospy.wait_for_service('gazebo/reset_simulation')
-        try:
-            self.reset_proxy()
-        except (rospy.ServiceException) as e:
-            print("gazebo/reset_simulation service call failed")
+        if self.use_map:
+            self.logLocErrors()
+        if self.use_reset_world:
+            self.resetWorldAndLocalize()
+        else:
+            rospy.wait_for_service('gazebo/reset_simulation')
+            try:
+                self.reset_proxy()
+            except (rospy.ServiceException) as e:
+                print("gazebo/reset_simulation service call failed")
 
         data = None
         while data is None:
@@ -164,6 +263,8 @@ class Env():
             self.goal_x, self.goal_y = self.respawn_goal.getPosition()
             self.initGoal = False
 
+        if self.use_map:
+            self.updatePose()
         self.goal_distance = self.getGoalDistace()
         state, done = self.getState(data)
 

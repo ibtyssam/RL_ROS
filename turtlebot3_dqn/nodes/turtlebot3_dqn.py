@@ -26,7 +26,7 @@ import random
 import time
 import sys
 
-from utils import log_utils
+# from utils import log_utils  # disabled: needs PostgreSQL
 
 sys.path.append(os.path.dirname(os.path.abspath(os.path.dirname(__file__))))
 from collections import deque
@@ -35,6 +35,9 @@ from keras.models import Sequential, load_model
 from keras.optimizers import RMSprop
 from keras.layers import Dense, Dropout, Activation, BatchNormalization
 from importlib import import_module
+EVAL = os.environ.get('EVAL') == '1'
+EVAL_EPS = float(os.environ.get('EVAL_EPSILON', '0.0'))
+EVAL_EPISODES = int(os.environ.get('EVAL_EPISODES', '50'))
 
 EPISODES = 3000
 
@@ -110,7 +113,7 @@ class ReinforceAgent():
             self.q_value = np.zeros(self.action_size)
             return random.randrange(self.action_size)
         else:
-            q_value = self.model.predict(state.reshape(1, len(state)))
+            q_value = self.model.predict(state.reshape(1, len(state)), verbose=0)
             self.q_value = q_value
             return np.argmax(q_value[0])
 
@@ -119,36 +122,25 @@ class ReinforceAgent():
 
     def trainModel(self, target=False):
         mini_batch = random.sample(self.memory, self.batch_size)
-        X_batch = np.empty((0, self.state_size), dtype=np.float64)
-        Y_batch = np.empty((0, self.action_size), dtype=np.float64)
+        states = np.array([m[0] for m in mini_batch], dtype=np.float64)
+        next_states = np.array([m[3] for m in mini_batch], dtype=np.float64)
 
-        for i in range(self.batch_size):
-            states = mini_batch[i][0]
-            actions = mini_batch[i][1]
-            rewards = mini_batch[i][2]
-            next_states = mini_batch[i][3]
-            dones = mini_batch[i][4]
+        q_values = self.model.predict(states, verbose=0)
+        self.q_value = q_values[-1:]
+        net = self.target_model if target else self.model
+        next_targets = net.predict(next_states, verbose=0)
 
-            q_value = self.model.predict(states.reshape(1, len(states)))
-            self.q_value = q_value
-
-            if target:
-                next_target = self.target_model.predict(next_states.reshape(1, len(next_states)))
-
-            else:
-                next_target = self.model.predict(next_states.reshape(1, len(next_states)))
-
-            next_q_value = self.getQvalue(rewards, next_target, dones)
-
-            X_batch = np.append(X_batch, np.array([states.copy()]), axis=0)
-            Y_sample = q_value.copy()
-
-            Y_sample[0][actions] = next_q_value
-            Y_batch = np.append(Y_batch, np.array([Y_sample[0]]), axis=0)
-
-            if dones:
-                X_batch = np.append(X_batch, np.array([next_states.copy()]), axis=0)
-                Y_batch = np.append(Y_batch, np.array([[rewards] * self.action_size]), axis=0)
+        X_batch = states.copy()
+        Y_batch = q_values.copy()
+        extra_X, extra_Y = [], []
+        for i, (_, action, reward, _, done) in enumerate(mini_batch):
+            Y_batch[i][action] = self.getQvalue(reward, next_targets[i], done)
+            if done:
+                extra_X.append(next_states[i])
+                extra_Y.append([reward] * self.action_size)
+        if extra_X:
+            X_batch = np.append(X_batch, np.array(extra_X), axis=0)
+            Y_batch = np.append(Y_batch, np.array(extra_Y), axis=0)
 
         self.model.fit(X_batch, Y_batch, batch_size=self.batch_size, epochs=1, verbose=0)
 
@@ -175,9 +167,13 @@ if __name__ == '__main__':
 
     run_id = int(time.time())
     log_title = "turtlebot3"
-    log, keys = log_utils.setup_logger(log_title, state_size, action_size, goal_dim=2)
+    # logging disabled
     env = Env.Env(action_size)
     agent = ReinforceAgent(state_size, action_size, stage)
+    if EVAL:
+        agent.epsilon = EVAL_EPS
+        agent.epsilon_decay = 1.0
+        rospy.loginfo('EVALUATION MODE epsilon=%.2f' % EVAL_EPS)
 
     scores, episodes = [], []
     global_step = 0
@@ -186,7 +182,7 @@ if __name__ == '__main__':
     param_values = [agent.epsilon, agent.load_episode]
     param_dictionary = dict(zip(param_keys, param_values))
 
-    for episode_number in range(agent.load_episode + 1, EPISODES):
+    for episode_number in (range(1, EVAL_EPISODES + 1) if EVAL else range(agent.load_episode + 1, EPISODES)):
         done = False
         state = env.reset()
         goal = env.getGoal()
@@ -198,12 +194,8 @@ if __name__ == '__main__':
             next_state, reward, done = env.step(action)
 
             agent.appendMemory(state, action, reward, next_state, done)
-            log_utils.make_log_entry(log, log_title, run_id, episode_number,
-                                     episode_step, state, next_state, goal,
-                                     action, agent.q_value,
-                                     reward, done)
 
-            if len(agent.memory) >= agent.train_start:
+            if (not EVAL) and len(agent.memory) >= agent.train_start:
                 if global_step <= agent.target_update:
                     agent.trainModel()
                 else:
@@ -214,7 +206,7 @@ if __name__ == '__main__':
             get_action.data = [action, score, reward]
             pub_get_action.publish(get_action)
 
-            if episode_number % 10 == 0 and episode_step == 0:
+            if (not EVAL) and episode_number % 10 == 0 and episode_step == 0:
                 agent.model.save(agent.dirPath + str(episode_number) + '.h5')
                 with open(agent.dirPath + str(episode_number) + '.json', 'w') as outfile:
                     json.dump(param_dictionary, outfile)
@@ -247,7 +239,6 @@ if __name__ == '__main__':
             global_step += 1
             if global_step % agent.target_update == 0:
                 rospy.loginfo("UPDATE TARGET NETWORK")
-        log.save(save_to_db=True)
         if agent.epsilon > agent.epsilon_min:
             agent.epsilon *= agent.epsilon_decay
 
