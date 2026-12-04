@@ -1,0 +1,7 @@
+before                 truth (0.242, -0.038, -25.5) map (0.409, -0.162, -54.9) -> error 0.208 m, -29.4 deg
+after placement        truth (-0.002, -0.000, 0.3) map (0.417, -0.129, -29.4) -> error 0.438 m, -29.7 deg
+trajectories: [0, 1, 2, 3, 4] [1, 1, 1, 1, 0]
+finish 4 0
+start status: 0 Success. id: 5
+restart + 2 s          truth (-0.002, -0.000, 0.3) map (-0.000, -0.003, 0.4) -> error 0.004 m, 0.1 deg
+restart + 10 s         truth (-0.001, -0.000, 0.2) map (-0.001, -0.003, 0.4) -> error 0.003 m, 0.2 deg

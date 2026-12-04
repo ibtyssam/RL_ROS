@@ -1,0 +1,1 @@
+min lidar range during the run: 0.288 m

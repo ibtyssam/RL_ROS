@@ -1,0 +1,17 @@
+start: true=(-0.00, -0.00, -2 deg)
+t= 3s moved=0.00 m | yaw change: true -0, odom -0, map -0 deg | map error 0.002 m, 1.2 deg
+t= 6s moved=0.23 m | yaw change: true 73, odom 83, map 89 deg | map error 0.054 m, 16.7 deg
+t= 9s moved=0.37 m | yaw change: true 150, odom 161, map 161 deg | map error 0.041 m, 11.9 deg
+t=12s moved=0.36 m | yaw change: true -140, odom -129, map -128 deg | map error 0.048 m, 13.1 deg
+t=15s moved=0.18 m | yaw change: true -59, odom -49, map -45 deg | map error 0.049 m, 14.9 deg
+t=18s moved=0.11 m | yaw change: true 30, odom 40, map 38 deg | map error 0.032 m, 9.4 deg
+t=21s moved=0.31 m | yaw change: true 107, odom 117, map 115 deg | map error 0.032 m, 9.6 deg
+t=24s moved=0.38 m | yaw change: true 179, odom -171, map -166 deg | map error 0.061 m, 16.7 deg
+t=27s moved=0.31 m | yaw change: true -110, odom -100, map -91 deg | map error 0.060 m, 19.8 deg
+t=30s moved=0.18 m | yaw change: true -59, odom -48, map -49 deg | map error 0.030 m, 11.1 deg
+t=33s moved=0.03 m | yaw change: true 8, odom 18, map 22 deg | map error 0.050 m, 15.9 deg
+t=36s moved=0.25 m | yaw change: true 78, odom 89, map 97 deg | map error 0.073 m, 19.6 deg
+t=39s moved=0.37 m | yaw change: true 152, odom 162, map 174 deg | map error 0.081 m, 23.0 deg
+t=42s moved=0.36 m | yaw change: true -145, odom -135, map -138 deg | map error 0.032 m, 8.8 deg
+t=45s moved=0.33 m | yaw change: true -117, odom -113, map -112 deg | map error 0.024 m, 5.9 deg
+max map error: 0.081 m, 25.0 deg
