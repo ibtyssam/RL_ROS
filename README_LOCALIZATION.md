@@ -78,6 +78,8 @@ Stage 3, Burger, error against the Gazebo pose. Values are maxima over each run 
 - DQN speeds (0.15 m/s, 0.75 rad/s), rotating cylinders, no contact: with the IMU 8.1 cm and 25.0 degrees; without the IMU 6.6 cm and 20.8 degrees.
 - Synchronized measurement (`carto_tests/sync_check.py`, Gazebo pose and TF pose at the same simulated time): run9 had a mean of 6.3 cm and 12.8 degrees (maximum 15.7 cm and 40.3 degrees); run10 had a mean of 2.7 cm and 7.8 degrees (maximum 7.6 cm and 24.1 degrees). The heading error is almost always on the same side (mean signed +12.7 and +7.8 degrees). With the robot stopped, the error is about 1 cm and 1 degree.
 
-Open points: the cause of the heading bias in fast turns (it is not the IMU), the 17 to 21 cm offset seen once during a DQN run, the trained DQN with `LOCALIZER=carto` over many episodes, and the real robot.
+- DQN with Cartographer (`LOCALIZER=carto`, trained network, no exploration), 2 episodes: mean 29.9 cm and 54.7 degrees (maximum 82.9 cm and 124.1 degrees) in the first, 11.9 cm and 21.6 degrees (maximum 23.7 cm and 54.6 degrees) in the second. Both ended by timeout at about 500 steps without reaching a goal.
+
+Open points: the cause of the heading bias in fast turns (it is not the IMU), the large errors in the DQN run with Cartographer, a longer DQN test with `LOCALIZER=carto`, and the real robot.
 
 To measure the error while the robot drives: `python3 carto_tests/sync_check.py 38`.
