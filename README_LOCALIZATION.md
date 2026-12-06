@@ -21,11 +21,11 @@ It replaces the simulator's ground-truth pose in the DQN by a pose estimated wit
 
 - Config and launch for simulation: `turtlebot3_dqn/config/turtlebot3_lds_2d_sim.lua` and `turtlebot3_dqn/launch/cartographer_sim.launch`.
 - In Gazebo the IMU frame is `base_footprint`, so the tracking frame is set to `base_footprint` (the default `imu_link` crashed Cartographer).
-- Status: Cartographer runs in Gazebo and publishes map -> odom. The estimated pose (map -> base_footprint) is available; its error against the Gazebo pose is still to be measured.
+- Status: Cartographer runs in Gazebo and publishes map -> odom. Its error against the Gazebo pose has been measured in simulation (see "Cartographer results" below). It has not been tested with the full DQN over many episodes or on the real robot.
 
 ## Test scripts
 
-`turtlebot3_dqn/tools/` contains the scripts used to compare the estimated pose with the Gazebo pose.
+`turtlebot3_dqn/tools/` and `carto_tests/` contain the scripts used to compare the estimated pose with the Gazebo pose. `carto_tests/results/` holds the outputs of the Cartographer runs.
 
 ## Run (current method)
 
@@ -68,3 +68,16 @@ Without restarting the trajectory, Cartographer keeps its old pose after the rob
 - DQN evaluation with Cartographer (3-episode test started, results pending).
 - Localization error compensation in the reward.
 - Comparison of the three configurations.
+
+## Cartographer results (simulation)
+
+Stage 3, Burger, error against the Gazebo pose. Values are maxima over each run unless stated otherwise. There are one or two runs per case, so the results are indicative only. Scripts and raw outputs are in `carto_tests/`.
+
+- Reset: after finishing the trajectory and starting a new one at (0, 0, 0) with the `finish_trajectory` and `start_trajectory` services, the error was 0.4 cm and 0.1 degrees two seconds after the restart (one run). With `reset_world` alone, Cartographer keeps its old pose.
+- Slow circle (0.1 m/s, 0.3 rad/s, 45 s): no cylinders 4.2 cm and 5.1 degrees; static cylinders 6.6 cm and 9.5 degrees, then 6.3 cm and 9.3 degrees, with no contact.
+- DQN speeds (0.15 m/s, 0.75 rad/s), rotating cylinders, no contact: with the IMU 8.1 cm and 25.0 degrees; without the IMU 6.6 cm and 20.8 degrees.
+- Synchronized measurement (`carto_tests/sync_check.py`, Gazebo pose and TF pose at the same simulated time): run9 had a mean of 6.3 cm and 12.8 degrees (maximum 15.7 cm and 40.3 degrees); run10 had a mean of 2.7 cm and 7.8 degrees (maximum 7.6 cm and 24.1 degrees). The heading error is almost always on the same side (mean signed +12.7 and +7.8 degrees). With the robot stopped, the error is about 1 cm and 1 degree.
+
+Open points: the cause of the heading bias in fast turns (it is not the IMU), the 17 to 21 cm offset seen once during a DQN run, the trained DQN with `LOCALIZER=carto` over many episodes, and the real robot.
+
+To measure the error while the robot drives: `python3 carto_tests/sync_check.py 38`.
